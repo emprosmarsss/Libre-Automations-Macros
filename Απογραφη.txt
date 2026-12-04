@@ -1,0 +1,627 @@
+' =====================================================================
+'  ΑΠΟΓΡΑΦΗ ΚΑΤΑΤΗΜΗΤΗΣ — LibreOffice Calc
+'  Μετατροπή του VBA macro "FastStockUpdate" (kodikas-apografis.bas) —
+'  το Sub εδώ λέγεται "Apografi" (ίδια λογική με το αρχικό macro του Excel).
+'
+'  ΕΓΚΑΤΑΣΤΑΣΗ (μια φορά):
+'    1. Tools > Macros > Edit Macros (My Macros > Standard)
+'    2. Δεξί κλικ στο Standard > New Module... όνομα: Apografi
+'    3. Επικολλήστε όλο αυτό το περιεχόμενο μέσα στο module και κλείστε.
+'    Το macro μένει στο LibreOffice (My Macros), ΔΕΝ γράφεται μέσα στο
+'    .xls — έτσι δουλεύει με κάθε νέο export από το ERP.
+'
+'  ΕΚΤΕΛΕΣΗ (με ανοιχτό το αρχείο της απογραφής στο Calc):
+'    Tools > Macros > Run Macro... > My Macros > Standard > Apografi >
+'    Apografi
+'    (Προαιρετικά: Tools > Customize > Toolbars ή Keyboard για κουμπί /
+'    συντόμευση που ανοίγει κατευθείαν τη μέτρηση.)
+'
+'  ΛΟΓΙΚΗ:
+'    1. Αυτόματη μορφοποίηση της εξαγωγής ERP (πριν από κάθε ερώτηση):
+'       το φύλλο μετονομάζεται σε "ΑΠΟΓΡΑΦΗ", εισάγονται οι στήλες
+'       F=ΑΠΟΓΡΑΦΗ, G=ΔΙΑΦΟΡΑ, I=ΔΙΑΦΟΡΑ ΣΕ €, μπαίνουν οι τύποι
+'       (G=F-E, I=H*G, σύνολα) και τα χρώματα (F κίτρινο, G πορτοκαλί,
+'       I πράσινο). Αν το φύλλο είναι ήδη μορφοποιημένο, το βήμα
+'       παραλείπεται — έτσι η επανεκτέλεση (π.χ. αλλαγή MODE) είναι ασφαλής.
+'    2. Οι στήλες είναι FIX (ΔΕΝ ρωτιέται καμία στήλη):
+'       A=Κωδικός, B=Barcode1, C=Barcode2, D=Περιγραφή,
+'       E=Αποθήκη/Υπόλοιπο ERP, F=ΑΠΟΓΡΑΦΗ, K=Τιμή Λιανικής
+'       (μετά την αυτόματη μορφοποίηση η Τιμή Λιανική είναι πάντα
+'       στην K — μπαίνει αυτόματα, χωρίς ερώτηση).
+'    3. Επιλογή MODE (η μοναδική ερώτηση — δεκτά ΜΟΝΟ "1" ή "2",
+'       χωρίς default, αλλιώς ξαναρωτάει):
+'       1 = ΓΡΗΓΟΡΟ (αυτόματο): κάθε σκανάρισμα προσθέτει αυτόματα
+'           +1 τεμάχιο στη στήλη ΑΠΟΓΡΑΦΗ (προσθετικά, χωρίς μηδενισμό)
+'           και μαρκάρει τη γραμμή. ΗΧΗΤΙΚΕΣ ΕΙΔΟΠΟΙΗΣΕΙΣ (ΜΟΝΟ εδώ,
+'           για δουλειά χωρίς να κοιτάτε συνεχώς την οθόνη):
+'           1 beep  = επιτυχής καταχώρηση,
+'           7 beeps = πρόβλημα — 7 ξεχωριστά χτυπήματα, με μεγάλο
+'           διάστημα μεταξύ τους ώστε να είναι ευδιάκριτα. Ακούγονται
+'           ΠΡΙΝ από κάθε παράθυρο ειδοποίησης (δεν βρέθηκε προϊόν /
+'           διπλό σκανάρισμα).
+'           Αν η ΑΠΟΓΡΑΦΗ ξεπεράσει το Υπόλοιπο (στήλη E), ΔΕΝ υπάρχει
+'           καμία ειδοποίηση — προκύπτει φυσιολογικά, δεν είναι λάθος.
+'       2 = ΑΠΛΟ (π.χ. για Armymania): εμφανίζεται το προϊόν και ζητείται
+'           ποσότητα που ΠΡΟΣΤΙΘΕΤΑΙ (+) στο υπάρχον σύνολο της ΑΠΟΓΡΑΦΗΣ.
+'           (Χωρίς ήχους — στο Απλό mode κοιτάτε την οθόνη ούτως ή άλλως.)
+'       (Αλλαγή MODE: Cancel/κενό για έξοδο και επανεκτέλεση του macro.)
+'    4. Σκανάρετε barcode -> αναζήτηση με σειρά: Barcode1 (B) ->
+'       Barcode2 (C) -> Κωδικός (A), ακριβές ταίριασμα (χωρίς κεφαλαία/
+'       πεζά, κενά αγνοούνται). Αν δεν βρεθεί σε καμία στήλη -> 7 beeps
+'       (Γρήγορο mode) + μήνυμα "ΔΕΝ ΒΡΕΘΗΚΕ ΤΟ ΠΡΟΙΟΝ".
+'    5. Δικλίδα διπλού σκαναρίσματος (μόνο Γρήγορο mode): το πιστόλι-
+'       scanner καμιά φορά διαβάζει 2 φορές το ίδιο barcode μέσα σε ~1/4
+'       δευτερολέπτου και το προϊόν καταχωρείται 2 φορές αντί για 1.
+'       Ίδια γραμμή προϊόντος ξανά μέσα σε ≤250 ms -> το δεύτερο +1
+'       ΔΕΝ καταχωρείται, 7 beeps + ειδοποίηση.
+'    6. Όριο ασφαλείας 99999 τεμάχια (Απλό mode): μεγαλύτερη ποσότητα
+'       θεωρείται ότι σκανάρετε κατά λάθος barcode στο πεδίο ποσότητας ->
+'       ΔΕΝ καταχωρείται.
+'    7. Έξοδος: Cancel ή κενό στο παράθυρο σκαναρίσματος.
+' =====================================================================
+
+' Όριο ασφαλείας: μέγιστη επιτρεπόμενη ποσότητα ανά καταχώρηση.
+' Ποσότητες άνω του ορίου (ή 8+ψηφίων, δηλαδή barcode) απορρίπτονται:
+' αν σκανάρετε κατά λάθος barcode στο πεδίο ποσότητας, ΔΕΝ καταχωρείται.
+Const MAX_QTY As Double = 99999
+' Στήλη Τιμής Λιανικής (FIX — μπαίνει αυτόματα, δεν ρωτιέται πια).
+' Μετά την αυτόματη μορφοποίηση η Τιμή Λιανικής είναι πάντα στην K.
+Const COL_PRICE As String = "K"
+' Παράθυρο ανίχνευσης διπλού σκαναρίσματος (ms — περίπου 1/4 δευτ.):
+' το πιστόλι-scanner καμιά φορά διαβάζει 2 φορές το ίδιο barcode μέσα
+' σε ελάχιστο χρόνο — η δεύτερη ανάγνωση μέσα σε αυτό το παράθυρο
+' απορρίπτεται ως διπλή (μόνο Γρήγορο mode).
+Const DUP_SCAN_MS As Integer = 250
+' Ήχος λάθους (Γρήγορο mode): ERROR_BEEPS χτυπήματα, με διάστημα
+' ERROR_BEEP_GAP_MS ms μεταξύ τους — μεγάλο διάστημα ώστε κάθε χτύπημα
+' να είναι καθαρά ξεχωριστό και ευδιάκριτο (ΔΕΝ μπερδεύεται με το 1 beep
+' της επιτυχούς καταχώρησης).
+Const ERROR_BEEPS As Integer = 7
+Const ERROR_BEEP_GAP_MS As Integer = 500
+
+' ---------------------------------------------------------------------
+' ΚΥΡΙΟ ΠΡΟΓΡΑΜΜΑ — εκτελέστε αυτό
+' ---------------------------------------------------------------------
+Sub Apografi()
+    Dim oDoc As Object
+    Dim oSheet As Object
+    Dim bBad As Boolean
+    Dim nColCode As Integer, nColBar1 As Integer, nColBar2 As Integer
+    Dim nColDesc As Integer, nColWh As Integer, nColStk As Integer, nColPrice As Integer
+    Dim nLastRow As Long
+    Dim nRow As Long
+    Dim sScan As String
+    Dim sMode As String
+    Dim nMode As Integer
+    Dim bQuick As Boolean
+    Dim bDup As Boolean
+    Dim nLastScanRow As Long
+    Dim nLastScanTicks As Long
+    Dim sPrompt As String
+    Dim sTitle As String
+
+    ' --- Έλεγχος ότι το ενεργό έγγραφο είναι Calc ---
+    On Error Resume Next
+    If IsNull(ThisComponent) Then
+        bBad = True
+    Else
+        bBad = Not ThisComponent.supportsService("com.sun.star.sheet.SpreadsheetDocument")
+    End If
+    On Error Goto 0
+    If bBad Then
+        MsgBox "Ανοίξτε πρώτα το αρχείο της απογραφής σε LibreOffice Calc.", 16, "Απογραφή"
+        Exit Sub
+    End If
+    oDoc = ThisComponent
+    oSheet = oDoc.CurrentController.ActiveSheet
+
+    ' --- Αυτόματη μορφοποίηση της εξαγωγής ERP (πριν από κάθε ερώτηση) ---
+    ' Εισάγει τις στήλες ΑΠΟΓΡΑΦΗ/ΔΙΑΦΟΡΑ/ΔΙΑΦΟΡΑ ΣΕ €, τύπους και χρώματα.
+    ' Αν το φύλλο είναι ήδη μορφοποιημένο (π.χ. επανεκτέλεση για αλλαγή
+    ' MODE), το βήμα παραλείπεται.
+    If Not IsInventoryFormatted(oSheet) Then
+        FormatInventory oSheet
+        MsgBox "Η μορφοποίηση απογραφής ολοκληρώθηκε επιτυχώς!", 64, "Απογραφή"
+    End If
+
+    ' --- Στήλες FIX (A,B,C,D,E,F + K Τιμή Λιανικής) — καμία ερώτηση ---
+    nColCode = 0   ' A: Κωδικός
+    nColBar1 = 1   ' B: Barcode1
+    nColBar2 = 2   ' C: Barcode2
+    nColDesc = 3   ' D: Περιγραφή
+    nColWh = 4     ' E: Αποθήκη / Υπόλοιπο ERP
+    nColStk = 5    ' F: ΑΠΟΓΡΑΦΗ
+    nColPrice = ColLetterToIndex(COL_PRICE)  ' K: Τιμή Λιανικής (μετά τη μορφοποίηση πάντα στην K)
+
+    ' --- Επιλογή MODE (η μοναδική ερώτηση): 1 = Γρήγορο (αυτόματο +1),
+    '     2 = Απλό (ποσότητα χειροκίνητα). Χωρίς default: πρέπει να δοθεί
+    '     1 ή 2, αλλιώς ξαναρωτάει.
+    Do
+        sMode = InputBox("ΔΙΑΛΕΞΤΕ ΤΡΟΠΟ ΛΕΙΤΟΥΡΓΙΑΣ (MODE):" & Chr(10) & Chr(10) & _
+                         "1 = ΓΡΗΓΟΡΟ (αυτόματο)" & Chr(10) & _
+                         "    Κάθε σκανάρισμα προσθέτει αυτόματα +1 τεμάχιο" & Chr(10) & _
+                         "    στο προϊόν — χωρίς να δίνετε ποσότητα." & Chr(10) & Chr(10) & _
+                         "2 = ΑΠΛΟ (π.χ. για Armymania)" & Chr(10) & _
+                         "    Σκανάρετε και δίνετε εσείς την ποσότητα (π.χ. 8)." & Chr(10) & Chr(10) & _
+                         "Πατήστε 1 ή 2:", _
+                         "Επιλογή MODE")
+        nMode = ParseModeInput(sMode)
+        If nMode = 1 Or nMode = 2 Then Exit Do
+    Loop
+    bQuick = (nMode = 1)
+
+    nLastRow = UsedLastRow(oSheet)
+
+    ' Tracker διπλού σκαναρίσματος (Γρήγορο mode): τελευταία γραμμή
+    ' προϊόντος που σκανταρίστηκε + χρόνος (GetSystemTicks = ms)
+    nLastScanRow = -1
+    nLastScanTicks = 0
+
+    ' --- Κύκλος σκαναρίσματος ---
+    If bQuick Then
+        sPrompt = "ΓΡΗΓΟΡΟ MODE (αυτόματο +1):" & Chr(10) & _
+                  "Σκανάρετε το Barcode (ή πατήστε Cancel / αφήστε κενό για έξοδο):"
+        sTitle = "ΓΡΗΓΟΡΟ MODE — Σκανάρισμα Barcode"
+    Else
+        sPrompt = "Σκανάρετε το Barcode (ή πατήστε Cancel / αφήστε κενό για έξοδο):"
+        sTitle = "1. Σκανάρισμα Barcode"
+    End If
+
+    Do
+        sScan = InputBox(sPrompt, sTitle)
+        If Trim(sScan) = "" Then Exit Sub
+
+        nRow = FindProductRow(oSheet, sScan, nLastRow, nColBar1, nColBar2, nColCode)
+
+        If nRow < 0 Then
+            If bQuick Then ErrorBeep   ' 7 beeps πριν το παράθυρο (μόνο Γρήγορο mode)
+            MsgBox "ΔΕΝ ΒΡΕΘΗΚΕ ΤΟ ΠΡΟΙΟΝ" & Chr(10) & Chr(10) & _
+                   "Σκανάρισμα: " & Trim(sScan) & Chr(10) & _
+                   "(ελέγχθηκαν οι στήλες: Barcode1, Barcode2, Κωδικός)", 48, "Δεν βρέθηκε"
+        ElseIf bQuick Then
+            ' Γρήγορο mode. Ο tracker ενημερώνεται ΠΡΙΝ από τυχόν παράθυρα
+            ' (καταγράφει το χρόνο του σκαναρίσματος, όχι του κλεισίματος
+            ' του παραθύρου) — κάθε νέο σκανάρισμα συγκρίνεται με το
+            ' αμέσως προηγούμενο.
+            bDup = IsDuplicateScan(nRow, nLastScanRow, nLastScanTicks)
+            nLastScanRow = nRow
+            nLastScanTicks = GetSystemTicks()
+
+            If bDup Then
+                ' Διπλή ανάγνωση του scanner (ίδια γραμμή ≤250 ms):
+                ' το δεύτερο +1 ΔΕΝ γίνεται — 7 beeps + ειδοποίηση
+                ErrorBeep
+                MsgBox "ΔΙΠΛΟ ΣΚΑΝΑΡΙΣΜΑ ΤΟΥ ΙΔΙΟΥ ΠΡΟΪΟΝΤΟΣ" & Chr(10) & Chr(10) & _
+                       "Προϊόν: " & Trim(oSheet.getCellByPosition(nColDesc, nRow).getString()) & Chr(10) & _
+                       "Κωδικός: " & Trim(oSheet.getCellByPosition(nColCode, nRow).getString()) & Chr(10) & Chr(10) & _
+                       "Σκαναρίστηκε 2 φορές σχεδόν ταυτόχρονα (λιγότερο από 1/4 δευτ. —" & Chr(10) & _
+                       "διπλή ανάγνωση του scanner)." & Chr(10) & _
+                       "Προστέθηκε μόνο 1 τεμάχιο — η δεύτερη καταχώρηση ΔΕΝ έγινε." & Chr(10) & _
+                       "Τρέχουσα ΑΠΟΓΡΑΦΗ: " & FormatQty(CellValueOr0(oSheet, nColStk, nRow)) & " τεμ." & Chr(10) & Chr(10) & _
+                       "Αν όντως χρειάζεστε 2 τεμάχια, σκανάρετε ξανά αφού κλείσετε.", _
+                       48, "Διπλό σκανάρισμα"
+            Else
+                ' Κανονική καταχώρηση: +1 (προσθετικά, χωρίς μηδενισμό),
+                ' 1 beep επιβεβαίωσης + μαρκάρισμα γραμμής.
+                ' (ΑΠΟΓΡΑΦΗ > Υπόλοιπο: ΔΕΝ είναι λάθος — καμία ειδοποίηση.)
+                AddOneToStock oSheet, nRow, nColStk
+                QuickBeep
+                GotoRow oDoc, oSheet, nRow
+            End If
+        Else
+            ShowProductAndCount oDoc, oSheet, nRow, nColCode, nColBar1, nColDesc, nColWh, nColStk, nColPrice
+        End If
+    Loop
+End Sub
+
+' ---------------------------------------------------------------------
+' Αυτόματη μορφοποίηση της εξαγωγής ERP — πριν από τη μέτρηση.
+' Μετονομάζει το φύλλο σε "ΑΠΟΓΡΑΦΗ", εισάγει τις στήλες F=ΑΠΟΓΡΑΦΗ,
+' G=ΔΙΑΦΟΡΑ, I=ΔΙΑΦΟΡΑ ΣΕ €, βάζει τους τύπους και τα χρώματα.
+' Αν το φύλλο είναι ήδη μορφοποιημένο, ΔΕΝ κάνει τίποτα (ασφαλής
+' επανεκτέλεση του macro, π.χ. σε αλλαγή MODE).
+' ---------------------------------------------------------------------
+Sub FormatInventory(oSheet)
+    Dim oCell As Object
+    Dim oRange As Object
+    Dim nLastRow As Long
+    Dim nTotalRow As Long
+    Dim nProdEnd As Long
+    Dim r As Long
+
+    If IsInventoryFormatted(oSheet) Then Exit Sub
+
+    ' 1. Μετονομασία ενεργού φύλλου σε "ΑΠΟΓΡΑΦΗ"
+    On Error Resume Next
+    oSheet.Name = "ΑΠΟΓΡΑΦΗ"
+    On Error GoTo 0
+
+    ' 2. Εύρεση τελευταίας γραμμής προϊόντων βάσει της Στήλης A (Κωδικός).
+    '    Γραμμή 1 (index 0) = Επικεφαλίδες, Γραμμή 2 (index 1) = 1ο προϊόν.
+    nLastRow = 1
+    Do While Trim(oSheet.getCellByPosition(0, nLastRow).getString()) <> ""
+        nLastRow = nLastRow + 1
+    Loop
+    ' nLastRow = 0-based index της γραμμής των συνόλων
+    nTotalRow = nLastRow + 1  ' 1-based αριθμός γραμμής συνόλων
+    nProdEnd = nLastRow      ' 1-based αριθμός τελευταίου προϊόντος
+
+    ' 3. Εισαγωγή 2 στηλών στη θέση F (index 5) -> "ΑΠΟΓΡΑΦΗ" και "ΔΙΑΦΟΡΑ"
+    oSheet.Columns.insertByIndex(5, 2)
+
+    ' 4. Εισαγωγή 1 στήλης στη θέση I (index 8) -> "ΔΙΑΦΟΡΑ ΣΕ €"
+    '    (Η παλιά "Τιμή αγοράς" μετακινήθηκε στη θέση H / index 7)
+    oSheet.Columns.insertByIndex(8, 1)
+
+    ' 5. Ορισμός Επικεφαλίδων
+    ' Στήλη F (index 5): ΑΠΟΓΡΑΦΗ
+    oCell = oSheet.getCellByPosition(5, 0)
+    oCell.setString("ΑΠΟΓΡΑΦΗ")
+    oCell.HoriJustify = com.sun.star.table.CellHoriJustify.CENTER
+    oCell.CharWeight = com.sun.star.awt.FontWeight.BOLD
+
+    ' Στήλη G (index 6): ΔΙΑΦΟΡΑ
+    oCell = oSheet.getCellByPosition(6, 0)
+    oCell.setString("ΔΙΑΦΟΡΑ")
+    oCell.HoriJustify = com.sun.star.table.CellHoriJustify.CENTER
+    oCell.CharWeight = com.sun.star.awt.FontWeight.BOLD
+
+    ' Στήλη I (index 8): ΔΙΑΦΟΡΑ ΣΕ €
+    oCell = oSheet.getCellByPosition(8, 0)
+    oCell.setString("ΔΙΑΦΟΡΑ ΣΕ €")
+    oCell.HoriJustify = com.sun.star.table.CellHoriJustify.CENTER
+    oCell.CharWeight = com.sun.star.awt.FontWeight.BOLD
+    oCell.CharColor = RGB(255, 255, 255)      ' Λευκά γράμματα
+    oCell.CellBackColor = RGB(0, 102, 0)      ' Σκούρο πράσινο φόντο επικεφαλίδας
+
+    ' 6. Εισαγωγή Τύπων στις γραμμές προϊόντων (γραμμές 2 έως nProdEnd)
+    For r = 2 To nProdEnd
+        ' Στήλη G (ΔΙΑΦΟΡΑ): =F{r}-E{r}
+        oSheet.getCellByPosition(6, r - 1).setFormula("=F" & r & "-E" & r)
+
+        ' Στήλη I (ΔΙΑΦΟΡΑ ΣΕ €): =H{r}*G{r}
+        oSheet.getCellByPosition(8, r - 1).setFormula("=H" & r & "*G" & r)
+    Next r
+
+    ' 7. Εισαγωγή Τύπων στη γραμμή των Συνόλων (γραμμή nTotalRow)
+    ' Σύνολο Διαφοράς τεμαχίων (Στήλη G)
+    oSheet.getCellByPosition(6, nTotalRow - 1).setFormula("=SUM(G2:G" & nProdEnd & ")")
+    oSheet.getCellByPosition(6, nTotalRow - 1).CharWeight = com.sun.star.awt.FontWeight.BOLD
+
+    ' Σύνολο Διαφοράς σε € (Στήλη I)
+    oSheet.getCellByPosition(8, nTotalRow - 1).setFormula("=SUM(I2:I" & nProdEnd & ")")
+    oSheet.getCellByPosition(8, nTotalRow - 1).CharWeight = com.sun.star.awt.FontWeight.BOLD
+
+    ' 8. Χρωματισμός Περιοχών
+    ' Στήλη F (ΑΠΟΓΡΑΦΗ): Κίτρινο από γραμμή 1 έως nProdEnd
+    oRange = oSheet.getCellRangeByPosition(5, 0, 5, nProdEnd - 1)
+    oRange.CellBackColor = RGB(255, 255, 0)
+
+    ' Στήλη G (ΔΙΑΦΟΡΑ): Πορτοκαλί από γραμμή 1 έως nTotalRow
+    oRange = oSheet.getCellRangeByPosition(6, 0, 6, nTotalRow - 1)
+    oRange.CellBackColor = RGB(255, 165, 0)
+
+    ' Στήλη I (ΔΙΑΦΟΡΑ ΣΕ €): Πράσινο για τα κελιά δεδομένων και συνόλου
+    oRange = oSheet.getCellRangeByPosition(8, 1, 8, nTotalRow - 1)
+    oRange.CellBackColor = RGB(0, 166, 81)
+End Sub
+
+' Το φύλλο είναι ήδη μορφοποιημένο; (F1=ΑΠΟΓΡΑΦΗ και G1=ΔΙΑΦΟΡΑ)
+Function IsInventoryFormatted(oSheet) As Boolean
+    IsInventoryFormatted = (Trim(oSheet.getCellByPosition(5, 0).getString()) = "ΑΠΟΓΡΑΦΗ") And _
+                           (Trim(oSheet.getCellByPosition(6, 0).getString()) = "ΔΙΑΦΟΡΑ")
+End Function
+
+' ---------------------------------------------------------------------
+' Εμφανίζει το προϊόν και ζητάει την ποσότητα (διαλογικό παράθυρο)
+' ---------------------------------------------------------------------
+Sub ShowProductAndCount(oDoc, oSheet, nRow As Long, nColCode As Integer, nColBar1 As Integer, _
+                        nColDesc As Integer, nColWh As Integer, nColStk As Integer, nColPrice As Integer)
+    Dim nl As String
+    Dim sTitle As String
+    Dim sCode As String
+    Dim sBar As String
+    Dim sQty As String
+    Dim sMsg As String
+    Dim nCur As Double
+    Dim iRc As Integer
+
+    nl = Chr(10)
+
+    ' Μαρκάρισμα γραμμής (και κύλιση ώστε να φαίνεται)
+    GotoRow oDoc, oSheet, nRow
+
+    sTitle = Trim(oSheet.getCellByPosition(nColDesc, nRow).getString())
+    If sTitle = "" Then sTitle = "Γραμμή " & CStr(nRow + 1)
+    sCode = Trim(oSheet.getCellByPosition(nColCode, nRow).getString())
+    sBar = Trim(oSheet.getCellByPosition(nColBar1, nRow).getString())
+    nCur = CellValueOr0(oSheet, nColStk, nRow)
+
+    sMsg = "ΠΡΟΪΟΝ:" & nl & sTitle & nl & nl
+    sMsg = sMsg & "Κωδικός: " & sCode & "  |  " & sBar & nl
+    sMsg = sMsg & "ΤΙΜΗ ΛΙΑΝΙΚΗΣ: " & CellMoneyText(oSheet, nColPrice, nRow) & nl & nl
+    sMsg = sMsg & "ΑΠΟΘΗΚΗ (στήλη " & IndexToColLetter(nColWh) & "):  " & CellQtyText(oSheet, nColWh, nRow) & nl
+    sMsg = sMsg & "----------------------------------------" & nl
+    sMsg = sMsg & "ΑΠΟΓΡΑΦΗ (στήλη " & IndexToColLetter(nColStk) & "):  " & FormatQty(nCur) & nl
+    sMsg = sMsg & "----------------------------------------" & nl & nl
+    sMsg = sMsg & "Πόσα τεμάχια να ΠΡΟΣΤΕΘΟΥΝ (+);  (Μέγιστο: " & MAX_QTY & ")"
+
+    sQty = InputBox(sMsg, "2. Προσθήκη ποσότητας")
+
+    If Trim(sQty) = "" Then Exit Sub
+
+    iRc = ApplyQty(oSheet, nRow, nColStk, sQty)
+
+    If iRc = 1 Then
+        MsgBox "Παρακαλώ εισάγετε μόνο έγκυρο αριθμό!", 16, "Λάθος"
+    ElseIf iRc = 2 Then
+        MsgBox "ΠΡΟΣΟΧΗ! Ο αριθμός (" & sQty & ") είναι μεγαλύτερος από " & MAX_QTY & "!" & nl & nl & _
+               "Πιθανόν σκανάρατε κατά λάθος BARCODE αντί να γράψετε ποσότητα." & nl & nl & _
+               "--> Η ΠΟΣΟΤΗΤΑ ΔΕΝ ΚΑΤΑΧΩΡΗΘΗΚΕ! <--", 16, "Ακύρωση λάθους"
+    ElseIf iRc = 0 Then
+        ' Παραμονή του μαρκαρίσματος στη γραμμή
+        GotoRow oDoc, oSheet, nRow
+    End If
+End Sub
+
+' ---------------------------------------------------------------------
+' Εφαρμογή ποσότητας στη στήλη Απογραφή.
+' Επιστρέφει: 0 = OK, 1 = μη έγκυρος αριθμός, 2 = υπέρβαση ορίου,
+'             3 = κενή εισαγωγή (καμία ενέργεια)
+' ---------------------------------------------------------------------
+Function ApplyQty(oSheet, nRow As Long, nColStk As Integer, sQty As String) As Integer
+    Dim nAdd As Double
+    If Trim(sQty) = "" Then
+        ApplyQty = 3
+        Exit Function
+    End If
+    If Not IsNumeric(sQty) Then
+        ApplyQty = 1
+        Exit Function
+    End If
+    nAdd = CDbl(sQty)
+    If Abs(nAdd) > MAX_QTY Then
+        ApplyQty = 2
+        Exit Function
+    End If
+    oSheet.getCellByPosition(nColStk, nRow).setValue(CellValueOr0(oSheet, nColStk, nRow) + nAdd)
+    ApplyQty = 0
+End Function
+
+' ---------------------------------------------------------------------
+' ΓΡΗΓΟΡΟ MODE: προσθέτει +1 τεμάχιο στη στήλη ΑΠΟΓΡΑΦΗ (προσθετικά,
+' χωρίς μηδενισμό — συνεχίζει στο υπάρχον σύνολο).
+' Επιστρέφει τη νέα ποσότητα.
+' ---------------------------------------------------------------------
+Function AddOneToStock(oSheet, nRow As Long, nColStk As Integer) As Double
+    Dim nNew As Double
+    nNew = CellValueOr0(oSheet, nColStk, nRow) + 1
+    oSheet.getCellByPosition(nColStk, nRow).setValue(nNew)
+    AddOneToStock = nNew
+End Function
+
+' ---------------------------------------------------------------------
+' Έλεγχος επιλογής MODE στο InputBox. Δεκτά ΜΟΝΟ "1" (Γρήγορο) ή "2"
+' (Απλό) — χωρίς default (αγνοούνται μόνο κενά άκρων).
+' Επιστρέφει: 1 = Γρήγορο, 2 = Απλό, 0 = άκυρη εισαγωγή (ξαναρωτάει).
+' ---------------------------------------------------------------------
+Function ParseModeInput(sInput As String) As Integer
+    Dim s As String
+    s = Trim(sInput)
+    If s = "1" Then
+        ParseModeInput = 1
+    ElseIf s = "2" Then
+        ParseModeInput = 2
+    Else
+        ParseModeInput = 0
+    End If
+End Function
+
+' ---------------------------------------------------------------------
+' Ήχος επιτυχούς καταχώρησης στο Γρήγορο mode (1 beep) — χωρίς
+' κλικ/παράθυρο, για δουλειά χωρίς να κοιτάτε την οθόνη.
+' ---------------------------------------------------------------------
+Sub QuickBeep()
+    On Error Resume Next
+    Beep
+    On Error Goto 0
+End Sub
+
+' ---------------------------------------------------------------------
+' Ήχος ΛΑΘΟΥΣ στο Γρήγορο mode: ERROR_BEEPS (7) χτυπήματα, με διάστημα
+' ERROR_BEEP_GAP_MS (500) ms μεταξύ τους — μεγάλο διάστημα ώστε κάθε
+' χτύπημα να είναι καθαρά ευδιάκριτο (ξεχωριστά από το 1 beep του ΟΚ).
+' Παίζεται ΠΡΙΝ από το παράθυρο ειδοποίησης (δεν βρέθηκε /
+' διπλό σκανάρισμα), ώστε να ξέρετε ότι κάτι πήγε στραβά και να
+' σταματήσετε — ακόμα και χωρίς να κοιτάτε την οθόνη.
+' ---------------------------------------------------------------------
+Sub ErrorBeep()
+    Dim i As Integer
+    On Error Resume Next
+    For i = 1 To ERROR_BEEPS
+        Beep
+        If i < ERROR_BEEPS Then Wait ERROR_BEEP_GAP_MS
+    Next i
+    On Error Goto 0
+End Sub
+
+' ---------------------------------------------------------------------
+' Δικλίδα διπλού σκαναρίσματος (μόνο Γρήγορο mode): το πιστόλι-scanner
+' καμιά φορά διαβάζει 2 φορές το ίδιο barcode μέσα σε ~1/4 δευτερολέπτου
+' και το προϊόν καταχωρείται 2 φορές αντί για 1. Αν η ΙΔΙΑ γραμμή
+' προϊόντος σκανταριστεί ξανά μέσα σε DUP_SCAN_MS ms, θεωρείται διπλή
+' ανάγνωση: το δεύτερο +1 απορρίπτεται (7 beeps + ειδοποίηση).
+' Επιστρέφει True = διπλό σκανάρισμα (απορρίπτεται η καταχώρηση).
+' ---------------------------------------------------------------------
+Function IsDuplicateScan(nRow As Long, nLastRow As Long, nLastTicks As Long) As Boolean
+    Dim nNow As Long
+    Dim nDelta As Long
+    If nLastRow < 0 Or nRow <> nLastRow Then
+        IsDuplicateScan = False
+        Exit Function
+    End If
+    nNow = GetSystemTicks()
+    If nNow >= nLastTicks Then
+        nDelta = nNow - nLastTicks
+    Else
+        ' Wrap-around του μετρητή (σπάνιο, ~κάθε 25 μέρες uptime):
+        ' το διπλό ΔΕΝ ανιχνεύεται — προτιμάται η ασφάλεια (καμία
+        ' ψευδής ειδοποίηση) από την ακρίβεια.
+        nDelta = DUP_SCAN_MS + 1
+    End If
+    IsDuplicateScan = (nDelta <= DUP_SCAN_MS)
+End Function
+
+' ---------------------------------------------------------------------
+' Αναζήτηση προϊόντος: Barcode1 -> Barcode2 -> Κωδικός (όπως το VBA).
+' Επιστρέφει δείκτη γραμμής (0-based) ή -1 αν δεν βρεθεί.
+' ---------------------------------------------------------------------
+Function FindProductRow(oSheet, sScan As String, nLastRow As Long, _
+                        nColBar1 As Integer, nColBar2 As Integer, nColCode As Integer) As Long
+    Dim n As Long
+    n = FindRowInCol(oSheet, sScan, nColBar1, nLastRow)
+    If n < 0 And nColBar2 >= 0 Then n = FindRowInCol(oSheet, sScan, nColBar2, nLastRow)
+    If n < 0 And nColCode >= 0 Then n = FindRowInCol(oSheet, sScan, nColCode, nLastRow)
+    FindProductRow = n
+End Function
+
+' Ακριβές ταίριασμα σε μια στήλη (αγνοεί κεφαλαία/πεζά και περιττά κενά)
+Function FindRowInCol(oSheet, sScan As String, nCol As Integer, nLastRow As Long) As Long
+    Dim r As Long
+    Dim sKey As String
+    sKey = UCase(Trim(sScan))
+    For r = 0 To nLastRow
+        If UCase(Trim(oSheet.getCellByPosition(nCol, r).getString())) = sKey Then
+            FindRowInCol = r
+            Exit Function
+        End If
+    Next r
+    FindRowInCol = -1
+End Function
+
+' ---------------------------------------------------------------------
+' Βοηθητικές συναρτήσεις
+' ---------------------------------------------------------------------
+
+' Μαρκάρει τη γραμμή και την κάνει ορατή (χωριν άσκοπη κύλιση αν φαίνεται)
+Sub GotoRow(oDoc, oSheet, nRow As Long)
+    Dim oView As Object
+    Dim nFirst As Long
+    Dim nLastV As Long
+    Dim nTarget As Long
+    On Error Resume Next
+    oView = oDoc.CurrentController
+    If Not IsNull(oView) Then
+        nFirst = oView.getFirstVisibleRow()
+        nLastV = oView.getLastVisibleRow()
+        If nRow < nFirst Or nRow > nLastV Then
+            nTarget = nRow - 2
+            If nTarget < 0 Then nTarget = 0
+            oView.setFirstVisibleRow(nTarget)
+        End If
+        oView.select(oSheet.Rows.getByIndex(nRow))
+    End If
+    On Error Goto 0
+End Sub
+
+' Τελευταία χρησιμοποιούμενη γραμμή του φύλλου (0-based)
+Function UsedLastRow(oSheet) As Long
+    Dim oCur As Object
+    oCur = oSheet.createCursor()
+    oCur.gotoEndOfUsedArea(False)
+    UsedLastRow = oCur.RangeAddress.EndRow
+End Function
+
+' Γράμμα στήλης -> δείκτης (0-based). "A"=0, "H"=7, "AA"=26. Λάθος -> -1
+Function ColLetterToIndex(sCol As String) As Integer
+    Dim i As Integer
+    Dim n As Long
+    Dim c As Integer
+    sCol = UCase(Trim(sCol))
+    If Len(sCol) = 0 Or Len(sCol) > 3 Then
+        ColLetterToIndex = -1
+        Exit Function
+    End If
+    n = 0
+    For i = 1 To Len(sCol)
+        c = Asc(Mid(sCol, i, 1))
+        If c < 65 Or c > 90 Then
+            ColLetterToIndex = -1
+            Exit Function
+        End If
+        n = n * 26 + (c - 64)
+    Next i
+    If n > 16384 Then
+        ColLetterToIndex = -1
+    Else
+        ColLetterToIndex = n - 1
+    End If
+End Function
+
+' Δείκτης (0-based) -> γράμμα στήλης. 0="A", 7="H", 26="AA"
+Function IndexToColLetter(nCol As Integer) As String
+    Dim n As Long
+    Dim s As String
+    Dim d As Integer
+    n = nCol + 1
+    s = ""
+    Do While n > 0
+        d = (n - 1) Mod 26
+        s = Chr(65 + d) & s
+        n = Int((n - 1) / 26)
+    Loop
+    IndexToColLetter = s
+End Function
+
+' Αριθμητική τιμή κελιού (αριθμός ή αποτέλεσμα τύπου) ή 0 αν είναι κενό/κείμενο
+Function CellValueOr0(oSheet, nCol As Integer, nRow As Long) As Double
+    Dim oCell As Object
+    oCell = oSheet.getCellByPosition(nCol, nRow)
+    If oCell.getType() = com.sun.star.table.CellContentType.VALUE Or oCell.getType() = com.sun.star.table.CellContentType.FORMULA Then
+        CellValueOr0 = oCell.getValue()
+    Else
+        CellValueOr0 = 0
+    End If
+End Function
+
+' Τιμή ως € (αριθμός -> "0.00 €", κείμενο -> "xxx €", κενό -> "- €")
+Function CellMoneyText(oSheet, nCol As Integer, nRow As Long) As String
+    Dim oCell As Object
+    Dim s As String
+    oCell = oSheet.getCellByPosition(nCol, nRow)
+    If oCell.getType() = com.sun.star.table.CellContentType.VALUE Or oCell.getType() = com.sun.star.table.CellContentType.FORMULA Then
+        CellMoneyText = Format(oCell.getValue(), "0.00") & " €"
+    Else
+        s = Trim(oCell.getString())
+        If s <> "" Then
+            CellMoneyText = s & " €"
+        Else
+            CellMoneyText = "- €"
+        End If
+    End If
+End Function
+
+' Ποσότητα ως κείμενο (καθαρά ακέραια χωρίς δεκαδικά, "0" αν κενό)
+Function CellQtyText(oSheet, nCol As Integer, nRow As Long) As String
+    Dim oCell As Object
+    Dim s As String
+    oCell = oSheet.getCellByPosition(nCol, nRow)
+    If oCell.getType() = com.sun.star.table.CellContentType.VALUE Or oCell.getType() = com.sun.star.table.CellContentType.FORMULA Then
+        CellQtyText = FormatQty(oCell.getValue())
+    Else
+        s = Trim(oCell.getString())
+        If s <> "" Then
+            CellQtyText = s
+        Else
+            CellQtyText = "0"
+        End If
+    End If
+End Function
+
+Function FormatQty(v As Double) As String
+    If v = Fix(v) Then
+        FormatQty = CStr(CLng(v))
+    Else
+        FormatQty = CStr(v)
+    End If
+End Function

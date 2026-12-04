@@ -46,6 +46,12 @@ Sub Paralaves()
     Dim chosenMatchIdx As Long, curInvQty As Double, curFndQty As Double
     Dim sMsgHeader As String, sStatusTag As String, sNavNote As String
     
+    ' Metavlites gia Costas Theodorou
+ 	Dim CT As String
+	Dim BoolCT As Long
+	Dim VAT As String
+	Dim extractedBC As String
+    
     ' ORIO ASFALEIAS
     Const MAX_QTY As Double = 100
     
@@ -212,6 +218,51 @@ Sub Paralaves()
                     Next c
                 End If
             Else
+            
+                ' Αν υπαρχει καπου στο τιμολογιο "Costas Theodorou" χωρις στηλη με header "Barcode"
+                ' 1: Ψαξε αν υπαρχει στο τιμολογιο η στηλη με περιεχομενο -> Costas Theodorou
+			    ' 2: Ψαξε αν υπαρχει στο τιμολογιο η στηλη με περιεχομενο VAT Costas Theodorou -> CY10001059X
+				
+				CT = "Theodorou"
+				VAT = "CY10001059X"
+				BoolCT = 0
+				
+				' 3. Ψαξε το aData για CT or VAT
+				For r = 0 To nLastRow
+				   For c = 0 To nLastCol
+				       sVal = GetCleanString(aData(r)(c))
+				       If InStr(1, sVal, CT, 1) > 0 Or InStr(1, sVal, VAT, 1) > 0 Then
+				           BoolCT = 1
+				           Exit For
+				       End If
+				   Next c
+				   If BoolCT = 1 Then Exit For
+				Next r
+				
+				' 3. Βρες τα barcode αν υπαρχει τελικα CT η VAT
+				If colBarcode = -1 And BoolCT = 1 Then
+				    maxBarcodeCount = 0
+				    For c = 0 To nLastCol
+				        If c <> colDocRef Then
+				            curCount = 0
+				            For r = 0 To nLastRow
+				                sVal = GetCleanString(aData(r)(c))
+				                extractedBC = ExtractBarcode(sVal)
+				                
+				                If extractedBC <> "" Then
+				                    If dictDB.Exists(extractedBC) Or dictDB.Exists(StripZeros(extractedBC)) Then
+				                        curCount = curCount + 1
+				                    End If
+				                End If
+				            Next r
+				            If curCount > maxBarcodeCount Then
+				                maxBarcodeCount = curCount
+				                colBarcode = c
+				            End If
+				        End If
+				    Next c
+				End If
+				
                 ' Kanoniko timologio: yparxwn mixanismos me vasi ti Vasi KAI elegxo arithmou
                 maxBarcodeCount = 0
                 For c = 0 To nLastCol
@@ -236,16 +287,23 @@ Sub Paralaves()
                 colQty = -1: maxQtyScore = 0
                 For c = 0 To nLastCol
                     If c <> colBarcode And c <> colDocRef Then
-                        For r = 0 To 15
+                        For r = 0 To nLastRow
                             If r <= nLastRow Then
                                 sHeader = UCase(Trim(CStr(aData(r)(c))))
-                                If sHeader = "QTY" Or sHeader = "QUANTITY" Or InStr(sHeader, "QTY") > 0 Or _
+                                If BoolCT = 1 Then 
+                                	 If InStr(1, Trim(sHeader), "QTY", 1) Then 
+                                	 	 colQty = c
+                                	 	 Exit For
+                                	 End If
+                                Else
+                                   If sHeader = "QTY" Or sHeader = "QUANTITY" Or InStr(sHeader, "QTY") > 0 Or _
                                    InStr(sHeader, "QUANTITY") > 0 Or InStr(sHeader, "ΠΟΣΟΤ") > 0 Or _
                                    sHeader = "ΠΟΣ" Or sHeader = "TEM" Or sHeader = "TEMAXIA" Or sHeader = "TMX" Or _
-                                   sHeader = "PCS" Or sHeader = "PIECES" Then
-                                    colQty = c
-                                    Exit For
-                                End If
+                                   sHeader = "PCS" Or sHeader = "PIECES"  Then
+                                   colQty = c 
+                                   Exit For
+                                   End If
+                                End If                         
                             End If
                         Next r
                         If colQty >= 0 Then Exit For
@@ -1174,4 +1232,30 @@ Function NormalizeGreekUpper(ByVal sText As String) As String
     s = Replace(s, "ΰ", "Υ")
     s = Replace(s, "ώ", "Ω")
     NormalizeGreekUpper = s
+End Function
+
+Function ExtractBarcode(ByVal sText As String) As String
+    Dim i As Long
+    Dim ch As String
+    Dim currentDigits As String
+    
+    currentDigits = ""
+    
+    For i = 1 To Len(sText)
+        ch = Mid(sText, i, 1)
+        If ch >= "0" And ch <= "9" Then
+            currentDigits = currentDigits & ch
+        Else
+            If Len(currentDigits) >= 10 Then
+                ExtractBarcode = currentDigits
+                Exit Function
+            End If
+            currentDigits = ""
+        End If
+     Next i
+    If Len(currentDigits) >= 10 Then
+        ExtractBarcode = currentDigits
+    Else
+        ExtractBarcode = ""
+    End If
 End Function

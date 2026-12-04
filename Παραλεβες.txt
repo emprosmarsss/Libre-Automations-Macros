@@ -33,12 +33,18 @@ Sub Paralaves()
     ' Metavlites gia to skanarisma
     Dim sBarcode As String, sBarcodeAlt As String, sInput As String, sPrompt As String
     Dim nRow1 As Long, nRowInv As Long
-    Dim sCode As String, sBar1 As String, sTitle As String, sPrice As String, dPrice As Double
+    Dim sCode As String, sBar1 As String, sBar2 As String, sTitle As String, sPrice As String, dPrice As Double
+    Dim sPromptBar As String, sInvBarcode As String
     Dim totalMatches As Long, targetSheetIdx As Long, targetRow As Long
     Dim nMatchesInSheet As Long, numInvoiceSheets As Long
     Dim nInvoicedQty As Double, nCurrentFound As Double, nAddedQty As Double, nTotalFound As Double
     Dim sTimologioLine As String
     Dim oRow1 As Object, oTargetRow As Object
+    Dim aMatchedSheets() As String, aMatchedSheetIdxs() As Long, aMatchedRows() As Long
+    Dim sInvoiceList As String, sMsg As String, m As Long
+    Dim oChosenSheet As Object, oChosenRow As Object
+    Dim chosenMatchIdx As Long, curInvQty As Double, curFndQty As Double
+    Dim sMsgHeader As String, sStatusTag As String, sNavNote As String
     
     ' ORIO ASFALEIAS
     Const MAX_QTY As Double = 100
@@ -137,7 +143,7 @@ Sub Paralaves()
         For i = 0 To nFileCount - 1
             sFilePath = aInvoiceFiles(i)
             oInvDoc = StarDesktop.loadComponentFromURL(sFilePath, "_blank", 0, oProps())
-            oInvSheet = oInvDoc.getSheets().getByIndex(0)
+            oInvSheet = GetBestInvoiceSheet(oInvDoc)
             
             oCursorInv = oInvSheet.createCursor()
             oCursorInv.gotoEndOfUsedArea(False)
@@ -480,7 +486,7 @@ Sub Paralaves()
         End If
         
         ' Arxikopoiisi metavlitwn
-        sCode = "": sBar1 = "": sTitle = "": sPrice = ""
+        sCode = "": sBar1 = "": sBar2 = "": sTitle = "": sPrice = "": sPromptBar = ""
         
         If nRow1 <> -1 Then
             ' Metakinisi kai markarisma sto Fyllo 1
@@ -490,6 +496,7 @@ Sub Paralaves()
             
             sCode = Trim(oSheet1.getCellByPosition(0, nRow1).getString())
             sBar1 = Trim(oSheet1.getCellByPosition(1, nRow1).getString())
+            sBar2 = Trim(oSheet1.getCellByPosition(2, nRow1).getString())
             sTitle = Trim(oSheet1.getCellByPosition(3, nRow1).getString())
             If sTitle = "" Then sTitle = "Grammi " & (nRow1 + 1)
             
@@ -497,23 +504,39 @@ Sub Paralaves()
             If dPrice > 0 Then sPrice = Format(dPrice, "0.00") & " €" Else sPrice = "- €"
         End If
         
+        sPromptBar = sBar1
+        If sBar2 <> "" And sBar2 <> sBar1 Then
+            If sPromptBar <> "" Then sPromptBar = sPromptBar & " / " & sBar2 Else sPromptBar = sBar2
+        End If
+        If sPromptBar = "" Then sPromptBar = sBarcode
+        
         ' 2. Anazitisi se OLA ta Fylla Timologiwn
         totalMatches = 0: targetSheetIdx = -1: targetRow = -1
         
         If numInvoiceSheets > 0 Then
+            ReDim aMatchedSheets(numInvoiceSheets)
+            ReDim aMatchedSheetIdxs(numInvoiceSheets)
+            ReDim aMatchedRows(numInvoiceSheets)
+            
             For k = 1 To oSheets.getCount() - 1
                 oTargetSheet = oSheets.getByIndex(k)
                 nRowInv = FindRowInCalc(oTargetSheet, 0, sBarcode)
                 
                 If nRowInv = -1 And sBar1 <> "" Then nRowInv = FindRowInCalc(oTargetSheet, 0, sBar1)
+                If nRowInv = -1 And sBar2 <> "" Then nRowInv = FindRowInCalc(oTargetSheet, 0, sBar2)
                 If nRowInv = -1 And sCode <> "" Then nRowInv = FindRowInCalc(oTargetSheet, 0, sCode)
                 ' NEO (25/09/2026): An den vrethei oute etsi, xanaprospatoume xoris ta mhdenika
                 If nRowInv = -1 And sBarcodeAlt <> sBarcode Then nRowInv = FindRowInCalc(oTargetSheet, 0, sBarcodeAlt)
+                If nRowInv = -1 And sBar1 <> "" Then nRowInv = FindRowInCalcNoZeros(oTargetSheet, 0, sBar1)
+                If nRowInv = -1 And sBar2 <> "" Then nRowInv = FindRowInCalcNoZeros(oTargetSheet, 0, sBar2)
                 ' NEO (25/09/2026): Teleftaio dolipo gia to timologio: sygkrisi xoris arxika
                 ' mhdenika (gia periptosi pou TO TIMOLOGIO exei p.x. 0555555 kai o skanarismos 555555)
                 If nRowInv = -1 Then nRowInv = FindRowInCalcNoZeros(oTargetSheet, 0, sBarcode)
                 
                 If nRowInv >= 1 Then
+                    aMatchedSheets(totalMatches) = oTargetSheet.getName()
+                    aMatchedSheetIdxs(totalMatches) = k
+                    aMatchedRows(totalMatches) = nRowInv
                     totalMatches = totalMatches + 1
                     targetSheetIdx = k
                     targetRow = nRowInv
@@ -527,22 +550,85 @@ Sub Paralaves()
         If nRow1 = -1 And totalMatches = 0 Then
             MsgBox "O KODIKOS DEN VRETHIKE OYTE STIN APOTHIKI OUTE STO TIMOLOGIO - DEN YPARXEI POYTHENA", 16, "Sfalma"
             
-        ElseIf nRow1 = -1 And totalMatches > 0 Then
+        ElseIf nRow1 = -1 And totalMatches = 1 Then
             MsgBox "O KODIKOS VRETHIKE STO TIMOLOGIO ALLA OXI STIN APOTHIKI", 48, "Sfalma Apothikis"
             
         ElseIf nRow1 <> -1 And totalMatches = 0 Then
             MsgBox "O KODIKOS VRETHIKE STIN APOTHIKI ALLA OXI STO TIMOLOGIO", 48, "Sfalma Timologiou"
             
-        ElseIf nRow1 <> -1 And totalMatches > 1 Then
-            MsgBox "O IDIOS KODIKOS BRETHIKE SE DYO DIAFORETIKA TIMOLOGIA!", 16, "Diplo Timologio"
+        ElseIf totalMatches > 1 Then
+            ' Evresi tou protou timologiou sto opoio ekkremei posotita (Evrethen < Posotita)
+            chosenMatchIdx = -1
+            For m = 0 To totalMatches - 1
+                oTargetSheet = oSheets.getByIndex(aMatchedSheetIdxs(m))
+                curInvQty = oTargetSheet.getCellByPosition(1, aMatchedRows(m)).getValue()
+                curFndQty = oTargetSheet.getCellByPosition(2, aMatchedRows(m)).getValue()
+                If curFndQty < curInvQty Then
+                    chosenMatchIdx = m
+                    Exit For
+                End If
+            Next m
+            
+            ' An oles oi posotites einai idi sympliromenes, pame sto 1o timologio
+            If chosenMatchIdx = -1 Then chosenMatchIdx = 0
+            
+            ' Metavasi sto epilegmeno timologio kai markarisma tis grammis
+            oChosenSheet = oSheets.getByIndex(aMatchedSheetIdxs(chosenMatchIdx))
+            oDoc.getCurrentController().setActiveSheet(oChosenSheet)
+            oChosenRow = oChosenSheet.getCellRangeByPosition(0, aMatchedRows(chosenMatchIdx), 2, aMatchedRows(chosenMatchIdx))
+            oDoc.getCurrentController().select(oChosenRow)
+            
+            sInvoiceList = ""
+            For m = 0 To totalMatches - 1
+                oTargetSheet = oSheets.getByIndex(aMatchedSheetIdxs(m))
+                curInvQty = oTargetSheet.getCellByPosition(1, aMatchedRows(m)).getValue()
+                curFndQty = oTargetSheet.getCellByPosition(2, aMatchedRows(m)).getValue()
+                
+                If curFndQty >= curInvQty And curInvQty > 0 Then
+                    sStatusTag = " [OK - PLIRES: " & curFndQty & "/" & curInvQty & "]"
+                Else
+                    sStatusTag = " [EKKREMEI: " & curFndQty & "/" & curInvQty & "]"
+                End If
+                
+                sInvoiceList = sInvoiceList & "  - " & aMatchedSheets(m) & " (Grammi " & (aMatchedRows(m) + 1) & ")" & sStatusTag & Chr(10)
+            Next m
+            
+            If sTitle = "" Then sTitle = "Kodikos: " & sBarcode
+            If sCode = "" Then sCode = sBarcode
+            
+            If totalMatches = 2 Then
+                sMsgHeader = "O IDIOS KODIKOS VRETHIKE SE DYO DIAFORETIKA TIMOLOGIA!"
+            Else
+                sMsgHeader = "O IDIOS KODIKOS VRETHIKE SE " & totalMatches & " DIAFORETIKA TIMOLOGIA!"
+            End If
+            
+            If chosenMatchIdx > 0 Then
+                sNavNote = "(Sto 1o timologio [" & aMatchedSheets(0) & "] i posotita exei symplirothei." & Chr(10) & _
+                           " Egine aftomati metavasi & markarisma sto epomeno timologio: " & aMatchedSheets(chosenMatchIdx) & ")"
+            Else
+                sNavNote = "(Egine metavasi kai markarisma tis grammis sto timologio: " & aMatchedSheets(chosenMatchIdx) & ")"
+            End If
+            
+            sMsg = sMsgHeader & Chr(10) & Chr(10) & _
+                   "To proion:" & Chr(10) & _
+                   sTitle & Chr(10) & _
+                   "Kodikos: " & sCode & " | Barcode: " & sPromptBar & Chr(10) & Chr(10) & _
+                   "Analysi Timologiwn:" & Chr(10) & _
+                   sInvoiceList & Chr(10) & _
+                   "Parakalo kante xeirokinita tin eisagogi tis posotitas sta fylla twn timologiwn." & Chr(10) & Chr(10) & _
+                   sNavNote
+                   
+            MsgBox sMsg, 48, "Diplo Timologio"
+            Exit Sub
             
         Else
             oTargetSheet = oSheets.getByIndex(targetSheetIdx)
-            nMatchesInSheet = CountMatchesInCalc(oTargetSheet, 0, sBarcode)
+            sInvBarcode = Trim(oTargetSheet.getCellByPosition(0, targetRow).getString())
+            nMatchesInSheet = CountMatchesInCalc(oTargetSheet, 0, sInvBarcode)
             ' NEO (25/09/2026): Metrame kai parallages me exra arxika mhdenika (p.x. 0555555 = 555555),
             ' xoris na xanametrame osa einai idia me ton skanarismo
             If nMatchesInSheet < 2 Then
-                nMatchesInSheet = nMatchesInSheet + CountMatchesInCalcZeroVariant(oTargetSheet, 0, sBarcode)
+                nMatchesInSheet = nMatchesInSheet + CountMatchesInCalcZeroVariant(oTargetSheet, 0, sInvBarcode)
             End If
             If nMatchesInSheet > 1 Then
                 MsgBox "PROSOCHI: TO IDIO BARCODE YPARXEI STO IDIO TIMOLOGIO " & nMatchesInSheet & " FORES!", 48, "Diplo Barcode"
@@ -555,7 +641,7 @@ Sub Paralaves()
             
             sPrompt = "PROION:" & Chr(10) & _
                       sTitle & Chr(10) & _
-                      "Kodikos: " & sCode & " | " & sBar1 & Chr(10) & _
+                      "Kodikos: " & sCode & " | " & sPromptBar & Chr(10) & _
                       sTimologioLine & _
                       "TIMI: " & sPrice & Chr(10) & Chr(10) & _
                       "POSOTITA: " & nInvoicedQty & " TMX" & Chr(10) & _
